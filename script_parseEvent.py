@@ -1,32 +1,48 @@
-import pandas as pd 
+"""
+Load and process a single event (legacy/test script).
+This is a simpler version for testing individual events.
+
+Usage:
+    python script_parseEvent.py
+"""
+
+import pandas as pd
 from selenium import webdriver
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains
-# https://medium.com/analytics-vidhya/python-selenium-all-mouse-actions-using-actionchains-197530cf75df
 from selenium.webdriver.support.wait import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from bs4 import BeautifulSoup
-import selenium_utils as su 
-import ParserUtilities as pu 
+import selenium_utils as su
+import ParserUtilities as pu
 
 
-    
-lists_df = pd.DataFrame() 
+def main():
+    # Test with a single event
+    TEST_EVENT_ID = "Dv3LDfBRAU"  # Modify this to test different events
 
-driver = su.createDriver( 'C:/lab/bestcoastpairings_parser/edgedriver_win64/msedgedriver.exe' )
-su.loadEventList(  'Dv3LDfBRAU' , lists_df )
+    print(f"Loading event: {TEST_EVENT_ID}")
 
-driver.get( 'https://www.bestcoastpairings.com/event/Dv3LDfBRAU' )
+    lists_df = pd.DataFrame()
 
-su.waitSync( 2 )
-i = 0 
+    driver = su.createDriver()
 
-# address1 = //*[@id="undefined-tabpanel-0"]/div/div[2]/div/div/div/div[1]/div/div[4]/a/p[1]
-# address2 = //*[@id="undefined-tabpanel-0"]/div/div[2]/div/div/div/div[1]/div/div[4]/a/p[2]
-# address3 = //*[@id="undefined-tabpanel-0"]/div/div[2]/div/div/div/div[1]/div/div[4]/a/p[3]
-# ticketPrice = //*[@id="undefined-tabpanel-0"]/div/div[2]/div/div/div/div[2]/div[1]/div[1]/h5
-# eventName = //*[@id="undefined-tabpanel-0"]/div/div[2]/div/div/div/div[1]/div/div[1]/h4
-# event Owner //*[@id="undefined-tabpanel-0"]/div/div[2]/div/div/div/div[1]/div/div[5]/h5
-# date end = //*[@id="undefined-tabpanel-0"]/div/div[2]/div/div/div/div[1]/div/div[3]/h5[1]
+    # Navigate to event and login
+    driver.get(f'https://www.bestcoastpairings.com/event/{TEST_EVENT_ID}')
+    su.waitSync(driver, 2)
 
+    # Load event list
+    army_lists = su.loadEventList(driver, TEST_EVENT_ID)
+    print(f"Found {len(army_lists)} army lists")
+
+    if army_lists:
+        print("First few lists:")
+        for al in army_lists[:3]:
+            print(f"  - {al['list_url']}")
+
+    driver.quit()
+
+
+if __name__ == "__main__":
+    main()

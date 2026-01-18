@@ -1,196 +1,218 @@
-import pandas as pd 
+"""
+Scrape round-by-round pairings from BestCoastPairings.com
+Input: events_links.csv
+Output: pairingsData.csv, ./armylist/event_{id}_round{n}.csv
+
+Usage:
+    python app_parseRounds.py
+"""
+
+import pandas as pd
 from selenium import webdriver
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains
-# https://medium.com/analytics-vidhya/python-selenium-all-mouse-actions-using-actionchains-197530cf75df
 from selenium.webdriver.support.wait import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from bs4 import BeautifulSoup
-import selenium_utils as su 
-import ParserUtilities as pu 
+import selenium_utils as su
+import ParserUtilities as pu
+import os
 
 
+def parseRoundResults(driver, eventId, round_num, prevRoundTitle):
+    """
+    Parse pairings from a specific round of an event.
 
-def parseRoundResults( driver, eventId, round, prevRoundTitle ): 
-    url = f"https://www.bestcoastpairings.com/event/{eventId}?active_tab=pairings&round={round}"
-    driver.get( url )
-    #su.waitSync( 2 )
-   
-    su.viewAllListResults( driver )
-    pairingRound = [] 
-    #su.waitSync( 5 )
-    #driver.implicitly_wait(5)
-    #roundTitle = "No Title"
+    Args:
+        driver: WebDriver instance
+        eventId: BCP event ID
+        round_num: Round number to parse
+        prevRoundTitle: Title of previous round (to detect duplicates)
+
+    Returns:
+        Tuple of (pairings list, round title)
+    """
+    url = f"https://www.bestcoastpairings.com/event/{eventId}?active_tab=pairings&round={round_num}"
+    driver.get(url)
+
+    su.viewAllListResults(driver)
+    pairingRound = []
+    roundTitle = "No Title"
+
     try:
-        elem = WebDriverWait(driver, 4 ).until(
-            EC.presence_of_element_located((By.LINK_TEXT, "View List")) #This is a dummy element
-            #EC.presence_of_element_located(By.ID, '//*[@id="undefined-tabpanel-2"]/div/div/div/div/div[1]/div[1]/p')
-            )
-        #titleElem = WebDriverWait(driver, 4 ).until(
-        #    EC.presence_of_element_located(By.XPATH, '//*[@id="undefined-tabpanel-2"]/div/div/div/div/div/div[1]/p') #This is a dummy element
-        #    #EC.presence_of_element_located(By.ID, '//*[@id="undefined-tabpanel-2"]/div/div/div/div/div[1]/div[1]/p')
-        #    )
-        roundTitle = titleElem.text 
-    except Exception as e : 
-        print( e )
-        pass 
-    finally:
-        # get title
-        roundTitle = driver.find_element_by_xpath( '//*[@id="undefined-tabpanel-2"]/div/div/div/div/div/div[1]/p' ) .text
-        #if roundTitle == prevRoundTitle : 
-        #    print('repeat round! exiting')
-        #    return pairingRound, roundTitle
+        WebDriverWait(driver, 4).until(
+            EC.presence_of_element_located((By.LINK_TEXT, "View List"))
+        )
+    except Exception as e:
+        print(f"Warning: {e}")
 
-        # TODO : // need a beter way to detect the "games dev" - it can change between rounds the order of DIVs
-        headTag = driver.find_element_by_tag_name( "h6" ) 
-        pHeadTag = headTag.find_element_by_xpath( "../../../../div")
-        #games = driver.find_elements_by_xpath ( '//*[@id="undefined-tabpanel-2"]/div/div/div/div/div[3]/div/a')
-        games = pHeadTag.find_elements_by_xpath( "./div/div/a")
-        
-        
-        # round three having troulbe let's compare paths
-        #                                       //*[@id="undefined-tabpanel-2"]/div/div/div/div/div[4]/div[2]/a
-        div_index = 0 
-        
-        for g in games :  
-            
-            #pairings_list = g.find_elements_by_tag_name( 'p' )
-            # each pairing with  a table 
-            tableNumber = g.find_element_by_xpath( ".//div/p").text
-            child_divs = g.find_elements_by_xpath( './/div/div/a')
-            pairing_obj = {}
-            pairing_obj["round"] = round 
-            pairing_obj["eventId"] = eventId
-            pairing_obj['tableNumber'] = tableNumber
-            
-            #player = 1 
+    # Get round title
+    try:
+        roundTitleElem = driver.find_element(By.XPATH, '//div[contains(@id, "tabpanel")]//p')
+        roundTitle = roundTitleElem.text
+    except:
+        roundTitle = f"Round {round_num}"
+
+    # Find game pairings
+    try:
+        headTag = driver.find_element(By.TAG_NAME, "h6")
+        pHeadTag = headTag.find_element(By.XPATH, "../../../../div")
+        games = pHeadTag.find_elements(By.XPATH, "./div/div/a")
+    except:
+        print(f"Could not find pairings for round {round_num}")
+        return pairingRound, roundTitle
+
+    for g in games:
+        try:
+            # Get table number
+            tableNumber = g.find_element(By.XPATH, ".//div/p").text
+
+            # Get player info
+            child_divs = g.find_elements(By.XPATH, './/div/div/a')
+
+            pairing_obj = {
+                "round": round_num,
+                "eventId": eventId,
+                "tableNumber": tableNumber
+            }
+
             playerName = ""
             nameEnd = 0
 
-            print( f'start player section @ pairing')
-            child_index = 0 
-            for child in child_divs :
-                lines = child.text.split( '\n')
-                pairingId = child.get_attribute( "href")[46:]
-                pairing_obj['pairingId'] = pairingId
-                for line in lines :  
-                    #line = child.text
-                    #print( f'div[{div_index}]:pElem[{child_index}] = {line}') 
-                
-                        # elem_index > 0 : 
-                    if nameEnd == 0: 
-                        if "-----" not in line :  
-                            playerName = playerName + " " + line
-                            pairing_obj['playerName'] = playerName.strip()
-                        else :
-                            #pairing_obj[f"playerName"] = playerName.strip() 
-                            playerName = ""
-                            nameEnd = 1 
+            for child in child_divs:
+                lines = child.text.split('\n')
+                pairingId = child.get_attribute("href")
+                if pairingId and '/pairing/' in pairingId:
+                    pairingId = pairingId.split('/pairing/')[-1]
+                    pairing_obj['pairingId'] = pairingId
 
-                    elif "Loss:" in line : 
-                        pairing_obj["playerResult"] = 'Loss' 
+                for line in lines:
+                    if nameEnd == 0:
+                        if "-----" not in line:
+                            playerName = (playerName + " " + line).strip()
+                            pairing_obj['playerName'] = playerName
+                        else:
+                            playerName = ""
+                            nameEnd = 1
+
+                    elif "Loss:" in line:
+                        pairing_obj["playerResult"] = 'Loss'
                         pairing_obj["score"] = line[5:].strip()
 
-                    elif "Win:" in line : 
-                        pairing_obj["playerResult"] = 'Win' 
+                    elif "Win:" in line:
+                        pairing_obj["playerResult"] = 'Win'
                         pairing_obj["score"] = line[4:].strip()
 
-                    elif "Draw:" in line :
-                        pairing_obj["playerResult"] = 'Draw' 
+                    elif "Draw:" in line:
+                        pairing_obj["playerResult"] = 'Draw'
                         pairing_obj["score"] = line[5:].strip()
-                    #https://www.bestcoastpairings.com/game/pairing/437FH4B0ND'
-                    elif line == "View List" or line == "No List" : 
+
+                    elif line in ("View List", "No List"):
                         if line == "View List":
-                            c2 = child.find_element_by_tag_name( 'a')
-                            listUrl = c2.get_attribute('href')
-                            debugger = 2
-                            #htmlCode = line.page_source
-                            #p.contents[0]['href']
-                            href_index = listUrl.find( '/list/')
-                            if href_index > -1 : 
-                                pairing_obj[f"playerListId"] = listUrl[ href_index+6 : ]
-                        pairingRound.append( pairing_obj )
-                        print('player object added, resetting player obj')
-                        pairing_obj = {}
-                        pairing_obj["round"] = round 
-                        pairing_obj["eventId"] = eventId
-                        pairing_obj['tableNumber'] = tableNumber
-                        pairing_obj['pairingId'] = pairingId
+                            try:
+                                c2 = child.find_element(By.TAG_NAME, 'a')
+                                listUrl = c2.get_attribute('href')
+                                if listUrl and '/list/' in listUrl:
+                                    pairing_obj["playerListId"] = listUrl.split('/list/')[-1]
+                            except:
+                                pass
 
+                        # Save this player and reset for next
+                        if pairing_obj.get('playerName'):
+                            pairingRound.append(pairing_obj.copy())
+
+                        pairing_obj = {
+                            "round": round_num,
+                            "eventId": eventId,
+                            "tableNumber": tableNumber,
+                            "pairingId": pairing_obj.get('pairingId', '')
+                        }
                         playerName = ""
-                        nameEnd = 0 
-                        # ///TODO : make this better later
-                        # stop at two players to prevent nested tags from being counted
-                        #if len( pairingRound) >= 2 :
-                        #    print('two players found, breaking out of pairing')
-                        #    break 
-                        #nameEnd = 0
-                    # start of new player 
-                    elif '------' in line and nameEnd == 1 :
-                        print('end of player section')
-                        
-                    else :
-                        print( 'uncaught line')
-            
-            child_index = child_index + 1       
-                    
-            #if pairing_obj["playerName"] != "": 
-            #pairing_obj = {} 
-        div_index = div_index + 1 
-        df = pd.json_normalize( pairingRound )
-        df.to_csv( f"./armylist/event_{eventId}_round{round}.csv")
-        print ( f'adding {len( pairingRound )} pairings ')
-        return pairingRound, roundTitle
+                        nameEnd = 0
 
-driver = su.createDriver( 'C:/lab/bestcoastpairings_parser/edgedriver_win64/msedgedriver.exe' )
-su.waitSync( 1 )
-su.loginAndWait( driver, "settings.ini" , 4 )
-eventObjs = []
+                    elif '------' in line and nameEnd == 1:
+                        pass  # End of player section
+
+        except Exception as e:
+            print(f"Error parsing game: {e}")
+            continue
+
+    # Save individual round file
+    if len(pairingRound) > 0:
+        os.makedirs('./armylist', exist_ok=True)
+        df = pd.json_normalize(pairingRound)
+        df.to_csv(f"./armylist/event_{eventId}_round{round_num}.csv", index=False)
+        print(f'Added {len(pairingRound)} pairings for round {round_num}')
+
+    return pairingRound, roundTitle
 
 
-event_df = pd.read_csv( "events_links.csv" )
-event_df.reset_index() 
-all_pairings = [] 
-#https://www.bestcoastpairings.com/event/tFIPqaYN2S
-debugCount = 0 
-for index, row in event_df.iterrows():
-    eventId = row["url"][40:]
-    print( 'parsing event ', eventId )
+def main():
+    print("Starting pairings scraper...")
 
-    roundTitle = "" 
-    prevRoundTitle = ""
-    i = 1 
-    while 1 == 1 : 
-        print( f'parsing round [{i}]')
+    driver = su.createDriver()
 
-        try:
-            pairings, roundTitle = parseRoundResults( driver,eventId, i , prevRoundTitle )
-        except Exception as e : 
-            print ( e ) 
-            print( 'could not parse round - skipping')
-            pass 
-        finally:
-            if roundTitle == prevRoundTitle : 
-                print('repeat round! exiting')
-                break   
-            else : 
-                all_pairings.extend( pairings )
+    # Login first
+    print("Attempting login...")
+    su.loginAndWait(driver, "settings.ini", 4)
+
+    # Load event URLs
+    event_df = pd.read_csv("events_links.csv")
+    event_df.reset_index()
+    total_events = len(event_df)
+
+    print(f"Found {total_events} events to process")
+
+    all_pairings = []
+
+    for index, row in event_df.iterrows():
+        eventId = row["url"][40:]  # Extract event ID from URL
+        print(f"Processing event {index + 1}/{total_events}: {eventId}")
+
+        roundTitle = ""
+        prevRoundTitle = ""
+        round_num = 1
+
+        # Iterate through rounds until we hit a duplicate or error
+        while True:
+            print(f"  Parsing round {round_num}")
+
+            try:
+                pairings, roundTitle = parseRoundResults(driver, eventId, round_num, prevRoundTitle)
+            except Exception as e:
+                print(f"  Could not parse round {round_num}: {e}")
+                break
+
+            if roundTitle == prevRoundTitle:
+                print(f"  Duplicate round detected, moving to next event")
+                break
+
+            if pairings:
+                all_pairings.extend(pairings)
+
             prevRoundTitle = roundTitle
-            i = i + 1
+            round_num += 1
 
-    pairings_df = pd.json_normalize( all_pairings )
-    pairings_df.to_csv( "pairingsData.csv" )
+            # Safety limit - most events have < 10 rounds
+            if round_num > 15:
+                print("  Reached round limit, moving to next event")
+                break
+
+        # Save progress after each event
+        if all_pairings:
+            pairings_df = pd.json_normalize(all_pairings)
+            pairings_df.to_csv("pairingsData_progress.csv", index=False)
+
+    # Final save
+    pairings_df = pd.json_normalize(all_pairings)
+    pairings_df.to_csv("pairingsData.csv", index=False)
+
+    print(f"\nScraping complete! Processed {len(all_pairings)} pairings.")
+    print("Output saved to: pairingsData.csv")
+
+    driver.quit()
 
 
-#for index, row in event_df.iterrows():
-#    eventId = row["url"][40:]
-#    obj = su.getEventDetails( driver, eventId )
-#    eventObjs.append( obj )    
-
-pairings_df = pd.json_normalize( all_pairings )
-pairings_df.to_csv( "pairingsData.csv" )
-
-i = 0 
-
-  
+if __name__ == "__main__":
+    main()
